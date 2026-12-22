@@ -96,6 +96,12 @@ module.exports = async function seedDemoData() {
       console.log(`Removed ${removed.deletedCount} test listings`)
     }
 
+    // One-off cleanup of a review left behind by a smoke test on 22/12/2026
+    const stray = await Reviews.deleteMany({
+      description: 'Test review: lovely stay, checked on phone.',
+    })
+    if (stray.deletedCount) console.log(`Removed ${stray.deletedCount} test review(s)`)
+
     const email = process.env.DEMO_EMAIL || 'demo@mybnb.app'
     let host = await Users.findOne({ email })
     if (!host) {
