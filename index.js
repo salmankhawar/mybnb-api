@@ -207,7 +207,7 @@ app.post('/reviews', async (req, res) => {
     let house = await Houses.findById(req.body.house).select('host')
     if (!house) return res.status(404).send('house not found')
     if (String(house.host) === String(req.user._id)) {
-      return res.send('own listing')
+      return res.status(403).send('own listing')
     }
     req.body.author = req.user._id
     let review = await Reviews.create(req.body)
