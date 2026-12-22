@@ -38,11 +38,30 @@ mongoose.connect(
   { useNewUrlParser: true, useUnifiedTopology: true, useFindAndModify: false },
   () => {
     console.log('Connected to MongoDB')
+    require('./seed')()
   }
 )
 
 // Security
 require('./express-sessions')(app)
+
+// Adds review count and overall thumbs rating to each house
+async function withReviewStats(houses) {
+  const ids = houses.map((h) => h._id)
+  const stats = await Reviews.aggregate([
+    { $match: { house: { $in: ids } } },
+    { $group: { _id: '$house', count: { $sum: 1 }, score: { $sum: '$rating' } } },
+  ])
+  const byId = Object.fromEntries(stats.map((s) => [String(s._id), s]))
+  return houses.map((h) => {
+    const s = byId[String(h._id)]
+    return {
+      ...h,
+      reviews: s ? s.count : 0,
+      rating: s ? (s.score >= 0 ? 1 : -1) : 0,
+    }
+  })
+}
 
 // Routes
 
@@ -70,18 +89,22 @@ app.get('/houses', async (req, res) => {
   if (req.query.user) {
     search.host = req.query.user
   }
-  let houses = await Houses.find(search).sort(req.query.sort || 'price')
-  console.log(search)
-  res.send(houses)
+  let houses = await Houses.find(search).sort(req.query.sort || 'price').lean()
+  res.send(await withReviewStats(houses))
 })
 
 // GET /houses/:id
 app.get('/houses/:id', async (req, res) => {
-  let house = await Houses.findById(req.params.id).populate({
-    path: 'host',
-    select: 'name avatar',
-  })
-  res.send(house)
+  try {
+    let house = await Houses.findById(req.params.id)
+      .populate({ path: 'host', select: 'name avatar' })
+      .lean()
+    if (!house) return res.status(404).send({ message: 'House not found' })
+    let [withStats] = await withReviewStats([house])
+    res.send(withStats)
+  } catch (err) {
+    res.status(404).send({ message: 'House not found' })
+  }
 })
 
 // POST /houses
@@ -97,19 +120,38 @@ app.post('/houses', async (req, res) => {
 
 // PATCH /houses/:id
 app.patch('/houses/:id', async (req, res) => {
-  if (!req.isAuthenticated()) {
-    res.send('not authorized')
-  } else {
-    res.send('Hello from Houses')
+  if (!req.isAuthenticated()) return res.send('not authorized')
+  try {
+    let house = await Houses.findById(req.params.id)
+    if (!house || String(house.host) !== String(req.user._id)) {
+      return res.status(403).send('not authorized')
+    }
+    const allowed = ['title', 'description', 'rooms', 'location', 'price', 'photos']
+    allowed.forEach((key) => {
+      if (req.body[key] !== undefined) house[key] = req.body[key]
+    })
+    house.updated = Date.now()
+    await house.save()
+    res.send(house)
+  } catch (err) {
+    res.status(400).send({ message: err.message })
   }
 })
 
 // DELETE /houses/:id
 app.delete('/houses/:id', async (req, res) => {
-  if (!req.isAuthenticated()) {
-    res.send('not authorized')
-  } else {
-    res.send('Hello from Houses')
+  if (!req.isAuthenticated()) return res.send('not authorized')
+  try {
+    let house = await Houses.findById(req.params.id)
+    if (!house || String(house.host) !== String(req.user._id)) {
+      return res.status(403).send('not authorized')
+    }
+    await Reviews.deleteMany({ house: house._id })
+    await Bookings.deleteMany({ house: house._id })
+    await house.deleteOne()
+    res.send({ deleted: true })
+  } catch (err) {
+    res.status(400).send({ message: err.message })
   }
 })
 
@@ -148,12 +190,12 @@ app.post('/bookings', async (req, res) => {
 // GET /reviews
 app.get('/reviews', async (req, res) => {
   try {
-    let review = await Reviews.find(req.query.house._id).populate({
-      path: 'author',
-    })
-    res.send(review)
+    let reviews = await Reviews.find({ house: req.query.house })
+      .sort('-date')
+      .populate({ path: 'author', select: 'name avatar' })
+    res.send(reviews)
   } catch (err) {
-    throw err
+    res.send([])
   }
 })
 
@@ -242,7 +284,7 @@ app.post('/signup', async (req, res) => {
 })
 
 // GET /logout
-app.get('/logout', (req, res) => {
+app.get('/logout', (req, res, next) => {
   req.logout(function (err) {
     if (err) {
       return next(err)

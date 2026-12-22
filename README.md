@@ -1,6 +1,9 @@
-# Airbnb
+# MyBnB API
 
-1. Add your config variables to the `db.js` file
-2. Install packages with `npm i`
-3. Start the app in development mode with `npm run dev`
-4. Start the app in production mode with `npm start`
+Express and MongoDB back end for [MyBnB](https://github.com/salmankhawar/mybnb-react). Live at https://mybnb-api-pspg.onrender.com
+
+Endpoints: `GET/POST /houses`, `GET/PATCH/DELETE /houses/:id`, `GET/POST /bookings`, `GET/POST /reviews`, `GET/PATCH /profile`, `POST /signup`, `POST /login`, `GET /logout`.
+
+On startup `seed.js` removes early test listings and adds demo stays if the demo host has none. Set `SEED_DEMO=false` to turn this off.
+
+Environment: `MONGODB_URL`, `FE_URL` (front-end origin for CORS), optional `DEMO_EMAIL`, `DEMO_PASSWORD`.
